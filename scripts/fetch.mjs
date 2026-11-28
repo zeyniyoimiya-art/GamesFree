@@ -122,8 +122,8 @@ const freeDedup = freeN.filter((d) => {
 const out = {
   updated: new Date().toISOString(),
   stores: [...new Set([...freeDedup, ...dealsN].map((d) => d.store))].sort(),
-  free: freeDedup.sort((a, b) => a.title.localeCompare(b.title)),
-  upcoming: upcomingN,
+  free: freeDedup.sort((a, b) => (a.end ? Date.parse(a.end) : 8e15) - (b.end ? Date.parse(b.end) : 8e15)),
+  upcoming: upcomingN.sort((a, b) => (a.start ? Date.parse(a.start) : 0) - (b.start ? Date.parse(b.start) : 0)),
   deals: dealsN.sort((a, b) => b.savings - a.savings || a.price - b.price),
 };
 await fs.writeFile('data.json', JSON.stringify(out));

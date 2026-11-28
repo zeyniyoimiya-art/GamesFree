@@ -200,6 +200,21 @@
   .more:hover{background:rgba(212,175,55,.1); border-color:var(--gold)}
   .empty{color:var(--dim); padding:26px 6px; font-size:15px; font-style:italic}
   .empty b{color:var(--rose); font-style:normal}
+  /* próximamente: TODO el mundo entiende que AÚN no es gratis */
+  .card.is-soon{opacity:.9; border:1px dashed rgba(143,123,255,.45); background:linear-gradient(165deg,rgba(143,123,255,.06),rgba(255,255,255,.015))}
+  .card.is-soon .thumb img{filter:grayscale(.7) brightness(.65)}
+  .card.is-soon:hover{opacity:1; border-color:#8f7bff; box-shadow:0 18px 44px rgba(0,0,0,.55), 0 0 0 1px rgba(143,123,255,.35)}
+  .card.is-soon .go{background:linear-gradient(160deg,#b7a8ff,#7c68e8 60%,#5b46d6); color:#fff}
+  .end.urgent{color:var(--rose); font-weight:700}
+  .soon-note{color:var(--dim); font-size:14px; margin:-4px 0 20px; line-height:1.75; max-width:720px}
+  .soon-note b{color:#a89bff}
+  #sec-soon .sec-head h2 em{color:#a89bff}
+  #sec-soon .no{border-color:rgba(143,123,255,.4); color:#a89bff}
+  /* portada ausente → 🎮 en vez de hueco negro */
+  .thumb::before{content:'🎮'; position:absolute; inset:0; z-index:0; display:grid; place-items:center; font-size:34px; opacity:.45; background:linear-gradient(140deg,#171230,#0a0b10)}
+  .thumb img{position:relative; z-index:1}
+  .thumb::after{z-index:2}
+  .thumb .badge{z-index:3}
 
   /* ── REVELADO AL HACER SCROLL ── */
   .rv{opacity:0; transform:translateY(26px); transition:opacity .8s ease, transform .8s ease}
@@ -268,9 +283,19 @@
     <button class="more" id="free-more" hidden>Ver más</button>
   </section>
 
-  <section id="sec-deal" class="rv">
+  <section id="sec-soon" class="rv" hidden>
     <div class="sec-head">
       <span class="no">№ II</span>
+      <h2>Próximamente <em>Gratis</em></h2>
+      <span class="count" id="soon-count"></span>
+    </div>
+    <p class="soon-note">Aún <b>NO son gratis</b> — aquí van con sus fechas exactas para que los marques y no te quedes fuera. Cuando toque, aparecerán arriba en <b>№ I</b>.</p>
+    <div class="grid" id="soon-grid"></div>
+  </section>
+
+  <section id="sec-deal" class="rv">
+    <div class="sec-head">
+      <span class="no">№ III</span>
       <h2>Ofertazos <em>≥ 50%</em></h2>
       <span class="count" id="deal-count"></span>
     </div>
@@ -329,7 +354,13 @@ async function load() {
   try {
     const r = await fetch('./data.json?t=' + Date.now(), { cache: 'no-store' });
     DATA = await r.json();
-    $('when').textContent = whenTxt(DATA.updated);
+    const ageMin = (Date.now() - Date.parse(DATA.updated)) / 60000;
+    if (ageMin > 100) {
+      $('when').innerHTML = '<b style="color:var(--rose)">datos de hace ' +
+        Math.round(ageMin / 60) + ' h — el guardian falló, pulsa 🔄</b>';
+    } else {
+      $('when').textContent = whenTxt(DATA.updated);
+    }
     render();
   } catch (e) {
     $('when').textContent = 'error — pulsa 🔄';
@@ -354,18 +385,34 @@ function matches(key, item) {
   return true;
 }
 
+function shortDate(iso) {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleDateString('es', { day:'numeric', month:'short' }) +
+      ' · ' + d.toLocaleTimeString('es', { hour:'2-digit', minute:'2-digit' });
+  } catch { return ''; }
+}
 function card(item, kind) {
   const badge = kind === 'free' ? '<span class="badge free">Gratis</span>'
-    : kind === 'soon' ? '<span class="badge soon">Próximo</span>'
+    : kind === 'soon' ? '<span class="badge soon">Próximamente</span>'
     : '<span class="badge deal">−' + item.savings + '%</span>';
   const price = kind === 'soon' ? '' :
     '<div class="prices"><span class="now ' + (item.price > 0 ? 'paid' : '') + '">' +
     (kind === 'free' ? 'Gratis' : money(item.price)) + '</span>' +
     (item.normal > item.price ? '<span class="was">' + money(item.normal) + '</span>' : '') + '</div>';
   const mc = item.metacritic > 0 ? '<span class="mc">★ ' + item.metacritic + '</span>' : '';
-  const end = item.end ? '<div class="end">' + endDate(item.end) + '</div>' : '';
+  let end = '';
+  if (kind === 'soon') {
+    end = '<div class="end">⚡ ' + (item.start ? 'desde ' + shortDate(item.start) : 'en breve') +
+      (item.end ? ' · hasta ' + shortDate(item.end) : '') + '</div>';
+  } else if (item.end) {
+    const days = (Date.parse(item.end) - Date.now()) / 86400000;
+    end = days < 3
+      ? '<div class="end urgent">⏳ ¡Se acaba en ' + Math.max(0, Math.round(days * 24)) + ' h! hasta ' + shortDate(item.end) + '</div>'
+      : '<div class="end">⏳ hasta ' + shortDate(item.end) + '</div>';
+  }
   const cta = kind === 'soon' ? 'Ver en la tienda →' : 'Reclamar en la tienda →';
-  return '<div class="card">' +
+  return '<div class="card ' + (kind === 'soon' ? 'is-soon' : '') + '">' +
     '<div class="thumb">' + badge +
       (item.thumb ? '<img loading="lazy" src="' + esc(item.thumb) + '" alt="" onerror="this.style.display=\'none\'">' : '') +
     '</div>' +
@@ -391,9 +438,22 @@ function renderSection(key, list, kind) {
   more.onclick = () => { state[key].shown += 24; render(); };
 }
 
+function renderSoon(list) {
+  const wrap = document.getElementById('sec-soon');
+  wrap.hidden = !list.length;                    // si no hay, la sección desaparece
+  const q = state.free.q;
+  const f = list.filter((i) => !q || i.title.toLowerCase().includes(q))
+    .sort((a, b) => (a.start ? Date.parse(a.start) : 0) - (b.start ? Date.parse(b.start) : 0));
+  $('soon-count').textContent = f.length ? f.length + ' juegos' : '';
+  $('soon-grid').innerHTML = f.length
+    ? f.map((i) => card(i, 'soon')).join('')
+    : '<div class="empty">Sin próximos regalos por ahora.</div>';
+}
 function render() {
   if (!DATA) return;
-  const free = DATA.free || [];
+  // gratis YA: primero los que se acaban (orden por fecha de fin)
+  const free = (DATA.free || []).slice().sort((a, b) =>
+    (a.end ? Date.parse(a.end) : 8e15) - (b.end ? Date.parse(b.end) : 8e15));
   const deals = DATA.deals || [];
   const upcoming = (DATA.upcoming || []).map((u) => ({ ...u, price: null, normal: 0 }));
   countUp($('s-free'), free.length);
@@ -401,7 +461,8 @@ function render() {
   countUp($('s-deal'), deals.length);
   countUp($('s-store'), (DATA.stores || []).length);
   $('status-deals').textContent = deals.length + free.length;
-  renderSection('free', [...free, ...upcoming], 'free');
+  renderSection('free', free, 'free');
+  renderSoon(upcoming);
   renderSection('deal', deals, 'deal');
 }
 
